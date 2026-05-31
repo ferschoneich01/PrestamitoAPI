@@ -1,0 +1,75 @@
+# =====================================================
+# RangoTePresta — Docker Compose
+# Servicios: postgres | backend | frontend
+# =====================================================
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: rangotepresta_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-prestamito_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prestamito_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-prestamito_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prestamito_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend FastAPI ──────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: rangotepresta_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-prestamito_user}:${POSTGRES_PASSWORD:-prestamito_pass}@postgres:5432/${POSTGRES_DB:-prestamito_db}
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-true}
+      FRONTEND_URL: http://localhost:5173
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@rangotepresta.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin123!}
+      CURRENCY_SYMBOL: ${CURRENCY_SYMBOL:-C$}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Frontend Vite ────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: rangotepresta_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8000/api/v1
+      VITE_APP_NAME: RangoTePresta
+      VITE_CURRENCY_SYMBOL: "C$"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
